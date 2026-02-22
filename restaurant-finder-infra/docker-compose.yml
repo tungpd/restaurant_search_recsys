@@ -1,0 +1,122 @@
+services:
+  api:
+    build:
+      context: ../restaurant-finder-api
+      dockerfile: Dockerfile
+    container_name: restaurant-finder-api
+    ports:
+      - "8080:8080"
+    env_file:
+      - path: ../restaurant-finder-api/.env
+        required: false
+    environment:
+      AGENT_OBSERVABILITY_ENABLED: "true"
+      OTEL_SERVICE_NAME: "restaurant-finder-api"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4318"
+      OTEL_TRACES_EXPORTER: "otlp"
+      OTEL_METRICS_EXPORTER: "none"
+      OTEL_LOGS_EXPORTER: "none"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
+      API_WORKERS: "2"
+      API_LIMIT_CONCURRENCY: "512"
+      STARTUP_WARMUP_MODELS: "true"
+      STARTUP_WARMUP_GRAPH: "true"
+    volumes:
+      - ../restaurant-finder-api/data:/app/data
+    depends_on:
+      - redis
+      - qdrant
+      - jaeger
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    restart: unless-stopped
+
+  ui:
+    image: python:3.11-slim
+    container_name: restaurant-finder-ui
+    working_dir: /app
+    command: >
+      bash -lc "pip install --no-cache-dir uv &&
+      uv sync &&
+      uv run chainlit run app.py --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: ../restaurant-finder-ui/.env
+        required: false
+    environment:
+      AGENT_API_URL: "http://api:8080/invocations"
+    volumes:
+      - ../restaurant-finder-ui:/app
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: restaurant-finder-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: restaurant-finder-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    restart: unless-stopped
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    container_name: restaurant-finder-jaeger
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    container_name: restaurant-finder-prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: restaurant-finder-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    restart: unless-stopped

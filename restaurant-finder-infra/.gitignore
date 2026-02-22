@@ -1,0 +1,16 @@
+# OSS infrastructure artifacts
+
+.env
+.env.local
+*.log
+.DS_Store
+
+# Compose local state
+volumes/
+tmp/
+
+# Grafana generated files
+grafana/data/
+
+# Prometheus TSDB
+prometheus/data/

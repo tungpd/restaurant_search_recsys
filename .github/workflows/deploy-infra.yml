@@ -1,0 +1,29 @@
+name: Validate OSS Infrastructure
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "restaurant-finder-infra/**"
+      - ".github/workflows/deploy-infra.yml"
+  workflow_dispatch:
+
+jobs:
+  validate-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate docker compose file
+        working-directory: restaurant-finder-infra
+        run: docker compose config
+
+      - name: Validate API image build
+        working-directory: restaurant-finder-infra
+        run: docker compose build api --no-cache
+
+      - name: Summary
+        run: |
+          echo "## OSS Infra Validation" >> $GITHUB_STEP_SUMMARY
+          echo "- docker compose config passed" >> $GITHUB_STEP_SUMMARY
+          echo "- api image build passed" >> $GITHUB_STEP_SUMMARY

@@ -1,0 +1,14 @@
+name: Infra Teardown Notice
+
+on:
+  workflow_dispatch:
+
+jobs:
+  noop:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Explain teardown model
+        run: |
+          echo "This project uses OSS/local Docker Compose infrastructure." >> $GITHUB_STEP_SUMMARY
+          echo "No cloud resources are created by CI, so there is nothing to destroy from GitHub Actions." >> $GITHUB_STEP_SUMMARY
+          echo "Run locally: cd restaurant-finder-infra && docker compose down -v" >> $GITHUB_STEP_SUMMARY
