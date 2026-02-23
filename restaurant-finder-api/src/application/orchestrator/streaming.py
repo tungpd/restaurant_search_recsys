@@ -17,6 +17,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 from loguru import logger
 
 from src.application.orchestrator.workflow.graph import create_orchestrator_graph
+from src.domain.identity import sanitize_actor_id
 from src.infrastructure.model import extract_text_content
 
 
@@ -64,7 +65,7 @@ async def get_streaming_response(
 
     try:
         thread_id = conversation_id or "default-thread"
-        actor_id = _sanitize_actor_id(customer_name)
+        actor_id = sanitize_actor_id(customer_name)
 
         config = {
             "configurable": {
@@ -219,13 +220,6 @@ def _should_filter(content: str) -> bool:
 def _strip_thinking_tags(text: str) -> str:
     """Remove <thinking>...</thinking> blocks from text."""
     return re.sub(r'<thinking>.*?</thinking>\s*', '', text, flags=re.DOTALL)
-
-
-def _sanitize_actor_id(name: str) -> str:
-    """Format a customer name into an internal actor ID (e.g. 'user:john-doe')."""
-    sanitized = re.sub(r'[^a-zA-Z0-9\-_ ]', '', name)
-    sanitized = sanitized.replace(' ', '-').lower()
-    return f"user:{sanitized or 'guest'}"
 
 
 def _format_messages(

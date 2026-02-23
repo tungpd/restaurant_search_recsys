@@ -52,6 +52,15 @@ class MemoryProvider(Protocol):
     ) -> dict[str, Any]:
         ...
 
+    def list_memories_for_ui(
+        self,
+        actor_id: str,
+        session_id: str,
+        limit_per_category: int,
+        categories: list[str],
+    ) -> dict[str, dict[str, Any]]:
+        ...
+
     async def get_async_checkpointer(self) -> AsyncSqliteSaver:
         ...
 
@@ -214,6 +223,56 @@ class ShortTermMemory:
                     pass
                 logger.error(f"Failed to save memory: {e}")
                 return {"success": False, "error": str(e)}
+
+    def list_memories_for_ui(
+        self,
+        actor_id: str,
+        session_id: str,
+        limit_per_category: int,
+        categories: list[str],
+    ) -> dict[str, dict[str, Any]]:
+        """List memory rows for UI inspection across same-user and same-session scope."""
+        result: dict[str, dict[str, Any]] = {}
+        safe_limit = max(1, int(limit_per_category))
+
+        with self._lock:
+            cur = self._conn.cursor()
+            for category in categories:
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS total
+                    FROM memories
+                    WHERE category = ? AND (actor_id = ? OR session_id = ?)
+                    """,
+                    (category, actor_id, session_id),
+                )
+                total_row = cur.fetchone()
+                total = int(total_row["total"]) if total_row is not None else 0
+
+                cur.execute(
+                    """
+                    SELECT id, category, content, created_at, session_id
+                    FROM memories
+                    WHERE category = ? AND (actor_id = ? OR session_id = ?)
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (category, actor_id, session_id, safe_limit),
+                )
+                rows = cur.fetchall()
+                items = [
+                    {
+                        "id": int(row["id"]),
+                        "category": str(row["category"]),
+                        "content": str(row["content"]),
+                        "created_at": str(row["created_at"]),
+                        "session_id": str(row["session_id"]),
+                    }
+                    for row in rows
+                ]
+                result[category] = {"total": total, "items": items}
+
+        return result
 
     def close(self) -> None:
         with self._lock:

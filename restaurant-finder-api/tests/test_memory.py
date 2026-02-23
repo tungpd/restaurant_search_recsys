@@ -206,6 +206,55 @@ class TestShortTermMemory:
         from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
         assert isinstance(checkpointer, AsyncSqliteSaver)
 
+    def test_list_memories_for_ui_returns_newest_and_totals(self, temp_db_path):
+        """Test UI memory listing includes totals, ordering, and metadata fields."""
+        with patch('src.infrastructure.memory.settings') as mock_settings:
+            mock_settings.MEMORY_DB_PATH = temp_db_path
+            memory = ShortTermMemory()
+
+        cur = memory._conn.cursor()
+        cur.execute(
+            "INSERT INTO memories (actor_id, session_id, category, content) VALUES (?, ?, ?, ?)",
+            ("user123", "session1", "facts", "fact-old"),
+        )
+        cur.execute(
+            "INSERT INTO memories (actor_id, session_id, category, content) VALUES (?, ?, ?, ?)",
+            ("user123", "session2", "facts", "fact-user-history"),
+        )
+        cur.execute(
+            "INSERT INTO memories (actor_id, session_id, category, content) VALUES (?, ?, ?, ?)",
+            ("someone-else", "session1", "facts", "fact-session-history"),
+        )
+        cur.execute(
+            "INSERT INTO memories (actor_id, session_id, category, content) VALUES (?, ?, ?, ?)",
+            ("user123", "session1", "summaries", "summary-newest"),
+        )
+        memory._conn.commit()
+
+        snapshot = memory.list_memories_for_ui(
+            actor_id="user123",
+            session_id="session1",
+            limit_per_category=2,
+            categories=["preferences", "facts", "summaries"],
+        )
+
+        assert snapshot["preferences"]["total"] == 0
+        assert snapshot["preferences"]["items"] == []
+
+        fact_bucket = snapshot["facts"]
+        assert fact_bucket["total"] == 3
+        assert len(fact_bucket["items"]) == 2
+        assert fact_bucket["items"][0]["id"] > fact_bucket["items"][1]["id"]
+        assert fact_bucket["items"][0]["content"] == "fact-session-history"
+        assert fact_bucket["items"][0]["session_id"] == "session1"
+        assert fact_bucket["items"][0]["category"] == "facts"
+        assert fact_bucket["items"][0]["created_at"]
+
+        summary_bucket = snapshot["summaries"]
+        assert summary_bucket["total"] == 1
+        assert len(summary_bucket["items"]) == 1
+        assert summary_bucket["items"][0]["content"] == "summary-newest"
+
 
 class TestMemorySaver:
     """Placeholder test cases for future memory saver implementations."""

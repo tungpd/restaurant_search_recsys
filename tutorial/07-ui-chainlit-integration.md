@@ -9,7 +9,8 @@ This file handles:
 - chat settings initialization,
 - conversation ID lifecycle,
 - SSE line parsing,
-- incremental token rendering.
+- incremental token rendering,
+- on-demand memory visualization via Chainlit action callback.
 
 ## 2. Session Lifecycle
 
@@ -27,6 +28,12 @@ This file handles:
   - `conversation_id`,
 - opens SSE stream to API endpoint,
 - updates UI token-by-token.
+
+### Memory Action (`@cl.action_callback("view_memory")`)
+
+- reads current `customer_name` + `conversation_id` from `cl.user_session`,
+- fetches `GET /memory` from API using the same base URL as `AGENT_API_URL`,
+- renders grouped memory snapshot (`preferences`, `facts`, `summaries`) in a side panel.
 
 ## 3. SSE Parsing Logic
 
@@ -54,7 +61,22 @@ Primary environment variable:
 
 Default points to `http://localhost:8080/invocations`.
 
-## 6. Customization Ideas
+The UI derives memory endpoint URL from this value (for example:
+`http://localhost:8080/memory`).
+
+## 6. API Memory Snapshot Contract
+
+- Endpoint: `GET /memory`
+- Query params:
+  - `customer_name` (required)
+  - `conversation_id` (required)
+  - `limit_per_category` (optional, default `10`, max `50`)
+- Response includes:
+  - `actor_id`, `conversation_id`, `limit_per_category`
+  - `totals` and `memories` buckets for `preferences`, `facts`, `summaries`
+  - per-item `source` label: `current_session` or `same_user`
+
+## 7. Customization Ideas
 
 - add user preferences widget fields (dietary, budget, city),
 - add message-level telemetry overlay for debugging,

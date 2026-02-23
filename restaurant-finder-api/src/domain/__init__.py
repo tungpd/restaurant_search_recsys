@@ -4,6 +4,7 @@ from src.domain.models import (
     Restaurant,
     RestaurantSearchResult,
 )
+from src.domain.identity import sanitize_actor_id
 from src.domain.prompts import (
     SEARCH_AGENT_PROMPT,
     RESTAURANT_EXPLORER_PROMPT,
@@ -18,6 +19,7 @@ __all__ = [
     "PRICE_RANGE_MAP",
     "Restaurant",
     "RestaurantSearchResult",
+    "sanitize_actor_id",
     "SEARCH_AGENT_PROMPT",
     "RESTAURANT_EXPLORER_PROMPT",
     "ROUTER_PROMPT",

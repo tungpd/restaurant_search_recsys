@@ -6,9 +6,9 @@ existing LangGraph orchestrator + guardrail pipeline.
 """
 
 import asyncio
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse, JSONResponse
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -17,6 +17,7 @@ from src.application.orchestrator.workflow.agents.restaurant_data_agent import (
     close_restaurant_data_resources,
 )
 from src.config import settings
+from src.domain.identity import sanitize_actor_id
 from src.infrastructure.browser import cleanup_browser_sessions
 from src.infrastructure.memory import get_memory_provider
 from src.infrastructure.observability import get_observability_manager
@@ -25,12 +26,42 @@ from src.infrastructure.startup import initialize_infrastructure
 from src.infrastructure.streaming import stream_response
 
 app = FastAPI(title="Restaurant Finder API", version="oss")
+MemoryCategory = Literal["preferences", "facts", "summaries"]
 
 
 class InvocationRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=max(32, settings.API_MAX_PROMPT_CHARS))
     customer_name: str = Field(default="Guest", max_length=120)
     conversation_id: str | None = Field(default=None, max_length=200)
+
+
+class MemoryTotals(BaseModel):
+    preferences: int = 0
+    facts: int = 0
+    summaries: int = 0
+
+
+class MemoryItem(BaseModel):
+    id: int
+    category: MemoryCategory
+    content: str
+    created_at: str
+    session_id: str
+    source: Literal["current_session", "same_user"]
+
+
+class MemoryBuckets(BaseModel):
+    preferences: list[MemoryItem] = Field(default_factory=list)
+    facts: list[MemoryItem] = Field(default_factory=list)
+    summaries: list[MemoryItem] = Field(default_factory=list)
+
+
+class MemorySnapshotResponse(BaseModel):
+    actor_id: str
+    conversation_id: str
+    limit_per_category: int
+    totals: MemoryTotals
+    memories: MemoryBuckets
 
 
 @app.on_event("startup")
@@ -121,6 +152,59 @@ async def invoke(payload: InvocationRequest):
     except Exception as e:
         logger.error(f"Invocation failed: {type(e).__name__}: {e}")
         return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+@app.get("/memory", response_model=MemorySnapshotResponse)
+async def get_memory_snapshot(
+    customer_name: str = Query(..., min_length=1, max_length=120),
+    conversation_id: str = Query(..., min_length=1, max_length=200),
+    limit_per_category: int = Query(10, ge=1, le=50),
+):
+    actor_id = sanitize_actor_id(customer_name)
+    categories: tuple[MemoryCategory, ...] = ("preferences", "facts", "summaries")
+    memory = get_memory_provider()
+
+    try:
+        raw_snapshot = memory.list_memories_for_ui(
+            actor_id=actor_id,
+            session_id=conversation_id,
+            limit_per_category=limit_per_category,
+            categories=categories,
+        )
+    except Exception as e:
+        logger.error(f"Memory snapshot retrieval failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to load memory snapshot") from e
+
+    totals: dict[str, int] = {}
+    memories: dict[str, list[MemoryItem]] = {}
+
+    for category in categories:
+        category_data = raw_snapshot.get(category, {})
+        totals[category] = int(category_data.get("total", 0))
+        limited_items = list(category_data.get("items", []))[:limit_per_category]
+        memories[category] = [
+            MemoryItem(
+                id=int(item["id"]),
+                category=category,
+                content=str(item.get("content", "")),
+                created_at=str(item.get("created_at", "")),
+                session_id=str(item.get("session_id", "")),
+                source=(
+                    "current_session"
+                    if str(item.get("session_id", "")) == conversation_id
+                    else "same_user"
+                ),
+            )
+            for item in limited_items
+        ]
+
+    return MemorySnapshotResponse(
+        actor_id=actor_id,
+        conversation_id=conversation_id,
+        limit_per_category=limit_per_category,
+        totals=MemoryTotals(**totals),
+        memories=MemoryBuckets(**memories),
+    )
 
 
 @app.get("/health")

@@ -13,7 +13,7 @@ An AI-powered restaurant finder built with open-source components:
 
 | Component | Technology | Purpose |
 | --- | --- | --- |
-| API runtime | FastAPI | Streaming `/invocations` endpoint |
+| API runtime | FastAPI | Streaming `/invocations` + memory snapshot `/memory` endpoints |
 | Orchestration | LangGraph | Router + search agent + tool loop |
 | Models | OpenAI-compatible endpoint (default Groq) | Router/extraction/response generation |
 | Search tool | SearchAPI HTTP | Structured restaurant results |
@@ -101,6 +101,9 @@ uv sync
 chainlit run app.py
 ```
 
+In the UI, click **View Memory** to inspect saved `preferences`, `facts`, and `summaries`
+for the current `customer_name + conversation_id` in a side panel.
+
 ## Configuration Reference
 
 ### API (`restaurant-finder-api/.env`)
@@ -136,6 +139,16 @@ chainlit run app.py
 | Variable | Required | Description |
 | --- | --- | --- |
 | `AGENT_API_URL` | No | API endpoint for chat invocations |
+
+### API Memory Snapshot Endpoint
+
+- `GET /memory`
+- Query params:
+  - `customer_name` (required)
+  - `conversation_id` (required)
+  - `limit_per_category` (optional, default `10`, max `50`)
+- Returns category buckets and totals for `preferences`, `facts`, and `summaries`
+  across current-session + same-user scope.
 
 ## Evaluation
 

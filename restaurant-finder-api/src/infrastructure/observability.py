@@ -16,6 +16,7 @@ Usage:
         opentelemetry-instrument python -m src.main
 """
 
+import contextvars
 from typing import Optional
 from contextlib import contextmanager
 
@@ -115,8 +116,18 @@ class ObservabilityManager:
             return
 
         try:
-            detach(token)
+            # Use direct ContextVar reset to avoid OpenTelemetry's internal
+            # logger.exception("Failed to detach context") noise on
+            # cross-context streaming teardown.
+            if isinstance(token, contextvars.Token):
+                token.var.reset(token)
+            else:
+                detach(token)
             logger.debug("Session context cleared from observability")
+        except ValueError as e:
+            logger.debug(
+                f"Skipping session context clear due to context mismatch: {e}"
+            )
         except Exception as e:
             logger.warning(f"Failed to clear session context: {e}")
 
